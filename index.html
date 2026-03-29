@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>像素街貓跑酷 - 手機優化版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Press Start 2P', "Microsoft JhengHei", sans-serif;
+            background-color: #1a202c;
+            touch-action: none; /* 防止手機瀏覽器的下拉更新、滑動返回等預設行為 */
+            overflow: hidden;
+            margin: 0;
+            padding: 0;
+        }
+        canvas {
+            image-rendering: pixelated;
+            object-fit: contain; /* 確保畫布內容等比例縮放 */
+        }
+        .pixel-text {
+            text-shadow: 2px 2px 0px #000;
+        }
+        .eng-font {
+            font-family: 'Press Start 2P', cursive;
+        }
+        /* 按鈕互動樣式 */
+        .sys-btn {
+            background: rgba(0, 0, 0, 0.5);
+            border: 2px solid #4b5563;
+            color: #fff;
+            padding: 8px;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-size: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 40px;
+            height: 40px;
+        }
+        .sys-btn:hover {
+            background: rgba(75, 85, 99, 0.8);
+            border-color: #9ca3af;
+        }
+
+        /* 手機直向模式時的警告畫面 */
+        #orientation-warning {
+            display: none;
+        }
+        @media (max-width: 800px) and (orientation: portrait) {
+            #orientation-warning {
+                display: flex;
+            }
+            #game-wrapper {
+                display: none; /* 隱藏遊戲本體 */
+            }
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center w-screen h-screen">
+
+    <!-- 直向模式警告畫面 -->
+    <div id="orientation-warning" class="fixed inset-0 bg-gray-900 z-50 flex-col items-center justify-center text-white text-center p-6">
+        <div class="text-6xl mb-6 animate-bounce">📱➡️🖥️</div>
+        <h2 class="text-xl sm:text-2xl pixel-text mb-4 eng-font text-yellow-400 leading-normal">PLEASE ROTATE<br>YOUR DEVICE</h2>
+        <p class="text-sm sm:text-base pixel-text text-gray-300 leading-relaxed">請將手機轉為「橫向」<br>以獲得最佳遊戲體驗！</p>
+    </div>
+
+    <!-- 遊戲主要容器 -->
+    <div id="game-wrapper" class="w-full h-full flex items-center justify-center p-2 sm:p-4">
+        <!-- 將原本固定的 height 改為 aspect-[2/1]，讓它自適應寬度並維持比例 -->
+        <div id="game-container" class="relative w-full max-w-4xl aspect-[2/1] bg-gray-800 shadow-2xl overflow-hidden rounded-lg">
+            <canvas id="gameCanvas" class="w-full h-full block"></canvas>
+
+            <div id="ui-layer" class="absolute inset-0 pointer-events-none flex flex-col justify-between p-2 sm:p-4">
+                
+                <!-- 頂部資訊列 -->
+                <div class="flex justify-between items-start w-full pixel-text relative">
+                    <div class="flex flex-col">
+                        <span class="text-gray-400 text-[10px] sm:text-xs mb-1">歷史最高</span>
+                        <span id="hi-score" class="text-white text-xs sm:text-sm eng-font">00000</span>
+                    </div>
+                    
+                    <div class="flex flex-col items-center absolute left-1/2 -translate-x-1/2">
+                        <span class="text-gray-400 text-[10px] sm:text-xs mb-1">當前分數</span>
+                        <span id="score" class="text-yellow-400 text-lg sm:text-3xl font-bold tracking-wider eng-font">00000</span>
+                    </div>
+
+                    <!-- 系統功能按鈕區塊 -->
+                    <div class="flex gap-1 sm:gap-2 pointer-events-auto relative z-10 transform scale-75 sm:scale-100 origin-top-right">
+                        <button id="bgm-btn" class="sys-btn" title="背景音樂開關">🎵</button>
+                        <button id="sfx-btn" class="sys-btn" title="遊戲音效開關">🔊</button>
+                        <button id="pause-btn" class="sys-btn" title="暫停 (P/ESC)">⏸️</button>
+                    </div>
+                </div>
+                
+                <!-- 暫停遮罩 -->
+                <div id="pause-screen" class="absolute inset-0 bg-black bg-opacity-70 flex-col items-center justify-center pointer-events-none hidden z-20">
+                    <h2 class="text-3xl sm:text-5xl text-white pixel-text mb-4 tracking-widest eng-font">PAUSED</h2>
+                    <p class="text-gray-300 text-[10px] sm:text-sm pixel-text animate-pulse">點擊畫面繼續</p>
+                </div>
+                
+                <!-- 遊戲標題與開始提示 -->
+                <div id="message-box" class="absolute inset-0 flex flex-col items-center justify-center pointer-events-auto z-20 bg-black/40">
+                    <h1 id="title-text" class="text-xl sm:text-4xl text-yellow-400 pixel-text mb-4 text-center leading-snug eng-font">
+                        STREET CAT<br>PARKOUR
+                    </h1>
+                    <p id="instruction-text" class="text-white text-[10px] sm:text-sm pixel-text mb-4 text-center animate-pulse">
+                        點擊畫面開始遊戲
+                    </p>
+                    <div class="text-center text-gray-300 text-[8px] sm:text-xs bg-black/50 p-2 rounded pointer-events-none">
+                        👆 點擊左半邊 / 向上滑 : 跳躍<br>
+                        👇 點擊右半邊 / 向下滑 : 滑行
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 8-bit 音效合成器 (維持不變) ---
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        let audioCtx;
+        let isSfxMuted = false;
+        let isBgmMuted = false;
+
+        const bgm = new Audio('https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3');
+        bgm.loop = true;  
+        bgm.volume = 0.3; 
+
+        const SoundEngine = {
+            init: function() {
+                if (!audioCtx) audioCtx = new AudioContext();
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+            },
+            playTone: function(freq, type, duration, vol=0.15, freqSlide=0) {
+                if (!audioCtx || isSfxMuted) return;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                if (freqSlide !== 0) {
+                    osc.frequency.exponentialRampToValueAtTime(freq + freqSlide, audioCtx.currentTime + duration);
+                }
+                
+                gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+                
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + duration);
+            },
+            jump: function() { this.playTone(300, 'square', 0.15, 0.15, 300); },
+            levelUp: function() {
+                this.playTone(800, 'square', 0.1, 0.15);
+                setTimeout(() => this.playTone(1200, 'square', 0.15, 0.15), 100);
+            },
+            hit: function() { this.playTone(150, 'sawtooth', 0.3, 0.3, -100); }
+        };
+
+        // --- 遊戲主邏輯變數 ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const hiScoreElement = document.getElementById('hi-score');
+        const messageBox = document.getElementById('message-box');
+        const titleText = document.getElementById('title-text');
+        const instructionText = document.getElementById('instruction-text');
+        const pauseScreen = document.getElementById('pause-screen');
+
+        // 邏輯解析度維持 800x400 (無論螢幕多大，遊戲內部座標都基於此)
+        const GAME_WIDTH = 800;
+        const GAME_HEIGHT = 400;
+        canvas.width = GAME_WIDTH;
+        canvas.height = GAME_HEIGHT;
+
+        const pixelScale = 4;
+        let animationId; 
+        
+        // Sprite 資料 (為節省篇幅合併，與先前相同)
+        const sprites = {
+            cat_run1: ["0000000000100010","0000000000111011","0000000001123123","0000000001111111","0001111111888880","0111661111819180","0111111111111100","0110111111222200","0011001101101100","0022002202202200"],
+            cat_run2: ["0000000000100010","0000000000111011","0000000001123123","0000000001111111","0001111111888880","0111661111819180","0111111111111100","0010111111222200","0000110110110000","0000220220220000"],
+            cat_jump: ["0000000000100010","0000000000111011","0000000001123123","0000000001111111","0001111111888880","0111661111819180","1111111111111100","0110111111222200","0110011000110110","0220022000220220"],
+            cat_slide: ["0000000000000000","0000000000000000","0000000000000000","0000000000100010","0000000001110111","0000000001123123","0011000001111111","0111111111888880","0111661111819180","0022111111222200"],
+            trash_can: ["00444400","04444440","00444400","00433400","00444400","00444400","00444400","00444400"],
+            ghost1: ["00022000","00222200","02232320","02222220","02222220","02222220","02020202","00000000"],
+            ghost2: ["00022000","00222200","02232320","02222220","02222220","02222220","00202020","00000000"],
+            moon: ["0000000000","000AAAA000","00AAAAAA00","0AAAAACAA0","0AAACCCAA0","0AAAAACAA0","00AAAAAA00","000AAAA000","0000000000"],
+            cloud: ["000000BBB0000","0000BBBBBBB00","00BBBBBBBBBBB","BBBBBBBBBBBBB","0BBBBBBBBBB00"]
+        };
+
+        const colors = { '0': 'transparent', '1': '#d97706', '2': '#ffffff', '3': '#000000', '4': '#9ca3af', '5': '#4b5563', '6': '#92400e', '7': '#fde68a', '8': '#ef4444', '9': '#fde047', 'A': '#fef08a', 'B': '#3730a3', 'C': '#fde047' };
+
+        let frames = 0, gameSpeed = 5.5, isPlaying = false, isGameOver = false, isPaused = false, score = 0, shakeIntensity = 0;
+        let highScore = localStorage.getItem('pixelCatHiScore') || 0;
+        hiScoreElement.innerText = highScore.toString().padStart(5, '0');
+        let levelUpFlags = {}, obstacles = [], particles = [], floatingTexts = [];
+        const groundY = GAME_HEIGHT - 60; 
+
+        function drawSprite(ctx, spriteObj, x, y, scale = pixelScale) {
+            for (let row = 0; row < spriteObj.length; row++) {
+                for (let col = 0; col < spriteObj[row].length; col++) {
+                    if (spriteObj[row][col] !== '0') {
+                        ctx.fillStyle = colors[spriteObj[row][col]];
+                        ctx.fillRect(x + col * scale, y + row * scale, scale, scale);
+                    }
+                }
+            }
+        }
+
+        class Cat {
+            constructor() {
+                this.width = 16 * pixelScale; 
+                this.height = 10 * pixelScale; 
+                this.x = 80;
+                this.y = groundY - this.height; 
+                this.vy = 0;
+                this.gravity = 0.85;
+                this.jumpPower = -12.0; 
+                this.state = 'run';
+                this.frameTimer = 0;
+            }
+            update() {
+                this.vy += this.gravity;
+                this.y += this.vy;
+                if (this.y >= groundY - this.height) {
+                    this.y = groundY - this.height;
+                    this.vy = 0;
+                    if (this.state === 'jump') {
+                        this.state = 'run';
+                        createDust(this.x + this.width/2, this.y + this.height);
+                    }
+                } else if (this.state !== 'slide') {
+                    this.state = 'jump';
+                }
+                if (this.state === 'slide' && this.y < groundY - this.height) {
+                    this.vy += 3.5; 
+                }
+                this.frameTimer++;
+            }
+            draw() {
+                let currentSprite = this.state === 'jump' ? sprites.cat_jump : (this.state === 'slide' ? sprites.cat_slide : (Math.floor(this.frameTimer / 8) % 2 === 0 ? sprites.cat_run1 : sprites.cat_run2));
+                drawSprite(ctx, currentSprite, this.x, this.y);
+            }
+            jump() {
+                if (this.y === groundY - this.height) {
+                    this.vy = this.jumpPower;
+                    this.state = 'jump';
+                    createDust(this.x + 20, this.y + this.height);
+                    SoundEngine.jump();
+                }
+            }
+            slide(isSliding) {
+                if (isSliding) this.state = 'slide';
+                else if (this.state === 'slide') this.state = 'run';
+            }
+            getHitbox() {
+                if (this.state === 'slide') return { x: this.x + 16, y: this.y + 24, width: 32, height: 16 };
+                return { x: this.x + 16, y: this.y + 12, width: 32, height: 28 };
+            }
+        }
+
+        class Obstacle {
+            // (障礙物邏輯不變)
+            constructor(type, behavior) {
+                this.type = type;
+                this.behavior = behavior;
+                this.x = GAME_WIDTH + 50;
+                this.markedForDeletion = false;
+                this.frameTimer = 0;
+                if (this.type === 'low') {
+                    this.spriteName = 'trash_can'; this.width = 8 * pixelScale; this.height = 8 * pixelScale; 
+                    this.targetY = groundY - this.height; this.y = this.targetY; this.animOffset = 0;
+                } else if (this.type === 'high') {
+                    this.spriteName = 'ghost'; this.width = 8 * pixelScale; this.height = 8 * pixelScale; 
+                    this.targetY = behavior === 'static' ? (Math.random() > 0.5 ? 292 : 316) : 292;
+                    if(behavior === 'sine') { this.sineAmp = 32; this.sineSpeed = 0.045 + Math.random() * 0.02; }
+                    this.y = this.targetY; this.animOffset = 0;
+                } else if (this.type.startsWith('barrier')) {
+                    this.spriteName = this.type; this.width = 10 * pixelScale; this.height = 20 * pixelScale; 
+                    this.requireAction = Math.random() > 0.5 ? 'slide' : 'jump';
+                    this.targetY = this.requireAction === 'slide' ? 240 : 296;
+                    this.startOffset = this.type === 'barrier_top' ? -400 : 400;
+                    this.animOffset = this.startOffset;
+                }
+            }
+            update() {
+                this.x -= gameSpeed;
+                if (this.behavior === 'sine') this.y = this.targetY + Math.sin(this.frameTimer * this.sineSpeed) * this.sineAmp;
+                else if (this.behavior === 'bounce') {
+                    let ease = this.frameTimer / 45; 
+                    if (ease < 1) {
+                        this.animOffset = Math.pow(2, -5 * ease) * Math.cos(ease * 3.5 * Math.PI) * this.startOffset;
+                        if (ease > 0.88 && ease < 0.92 && this.type === 'barrier_top') createDust(this.x + this.width/2, this.targetY + this.height);
+                    } else this.animOffset = 0;
+                }
+                if (this.x + this.width < -50) this.markedForDeletion = true;
+                this.frameTimer++;
+            }
+            draw() {
+                let drawY = (this.behavior === 'sine' ? this.y : this.targetY) + this.animOffset;
+                if (this.spriteName.startsWith('barrier')) {
+                    ctx.fillStyle = '#4b5563'; 
+                    if (this.spriteName === 'barrier_top') {
+                        ctx.fillRect(this.x + 10, 0, 4, Math.max(0, drawY)); ctx.fillRect(this.x + 26, 0, 4, Math.max(0, drawY));
+                    } else {
+                        let poleH = Math.max(0, groundY - (drawY + 80));
+                        if (poleH > 0) { ctx.fillRect(this.x + 10, drawY + 80, 4, poleH); ctx.fillRect(this.x + 26, drawY + 80, 4, poleH); }
+                    }
+                    ctx.fillStyle = '#eab308'; ctx.fillRect(this.x, drawY, this.width, 80);
+                    ctx.fillStyle = '#000000'; for(let i=0; i<80; i+=20) ctx.fillRect(this.x, drawY + i, this.width, 10);
+                } else {
+                    let cs = this.spriteName === 'trash_can' ? sprites.trash_can : (Math.floor(this.frameTimer / 15) % 2 === 0 ? sprites.ghost1 : sprites.ghost2);
+                    drawSprite(ctx, cs, this.x, drawY);
+                }
+            }
+            getHitbox() {
+                let drawY = (this.behavior === 'sine' ? this.y : this.targetY) + this.animOffset;
+                if (this.spriteName.startsWith('barrier')) return { x: this.x + 4, y: drawY, width: this.width - 8, height: 80 };
+                if (this.spriteName === 'trash_can') return { x: this.x + 8, y: drawY + 8, width: this.width - 16, height: this.height - 8 };
+                return { x: this.x + 6, y: drawY + 6, width: this.width - 12, height: this.height - 12 };
+            }
+        }
+
+        class Background {
+            constructor() {
+                this.x1 = 0; this.x2 = GAME_WIDTH; this.buildingsX1 = 0; this.buildingsX2 = GAME_WIDTH;
+                this.moonX = GAME_WIDTH / 2 - 50; this.moonY = 60;
+                this.clouds = Array(12).fill().map(() => ({ x: Math.random() * GAME_WIDTH * 1.5, y: 10 + Math.random() * 200, speed: 0.02 + Math.random() * 0.15, scale: 4 + Math.random() * 6, opacity: 0.1 + Math.random() * 0.35 }));
+            }
+            update() {
+                this.x1 -= gameSpeed; this.x2 -= gameSpeed;
+                if (this.x1 <= -GAME_WIDTH) this.x1 = GAME_WIDTH; if (this.x2 <= -GAME_WIDTH) this.x2 = GAME_WIDTH;
+                this.buildingsX1 -= gameSpeed * 0.3; this.buildingsX2 -= gameSpeed * 0.3;
+                if (this.buildingsX1 <= -GAME_WIDTH) this.buildingsX1 = GAME_WIDTH; if (this.buildingsX2 <= -GAME_WIDTH) this.buildingsX2 = GAME_WIDTH;
+                this.moonX -= gameSpeed * 0.01; if (this.moonX < -150) this.moonX = GAME_WIDTH + 100;
+                this.clouds.forEach(c => { c.x -= gameSpeed * c.speed; if (c.x < -150) { c.x = GAME_WIDTH + Math.random() * 200; c.y = 10 + Math.random() * 200; } });
+            }
+            draw() {
+                ctx.fillStyle = '#1e1b4b'; ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+                ctx.shadowBlur = 40; ctx.shadowColor = '#fef08a'; drawSprite(ctx, sprites.moon, this.moonX, this.moonY, 10); ctx.shadowBlur = 0; 
+                this.clouds.forEach(c => { ctx.globalAlpha = c.opacity; drawSprite(ctx, sprites.cloud, c.x, c.y, c.scale); }); ctx.globalAlpha = 1.0; 
+                ctx.fillStyle = '#312e81'; this.drawBuildings(this.buildingsX1); this.drawBuildings(this.buildingsX2);
+                ctx.fillStyle = '#374151'; ctx.fillRect(this.x1, groundY, GAME_WIDTH, GAME_HEIGHT - groundY); ctx.fillRect(this.x2, groundY, GAME_WIDTH, GAME_HEIGHT - groundY);
+                ctx.fillStyle = '#4b5563'; ctx.fillRect(this.x1, groundY + 5, GAME_WIDTH, 2); ctx.fillRect(this.x2, groundY + 5, GAME_WIDTH, 2);
+            }
+            drawBuildings(startX) {
+                const bds = [{x: 50, w: 60, h: 100}, {x: 120, w: 80, h: 150}, {x: 220, w: 50, h: 80}, {x: 300, w: 70, h: 200}, {x: 450, w: 100, h: 120}, {x: 600, w: 60, h: 180}, {x: 700, w: 80, h: 90}];
+                ctx.fillStyle = '#312e81'; bds.forEach(b => ctx.fillRect(startX + b.x, groundY - b.h, b.w, b.h));
+                ctx.fillStyle = '#fef08a'; 
+                bds.forEach(b => {
+                    for (let r = 1; r < Math.floor(b.h / 20); r++) {
+                        for (let c = 1; c < Math.floor(b.w / 15); c++) {
+                            let hash = (b.x * 13 + r * 17 + c * 23) % 100;
+                            if (hash > 60) { ctx.globalAlpha = (hash % 3 === 0) ? 0.3 : 0.7; ctx.fillRect(startX + b.x + c * 15 - 2, groundY - b.h + r * 20 - 2, 5, 8); }
+                        }
+                    }
+                });
+                ctx.globalAlpha = 1.0; 
+            }
+        }
+
+        function createDust(x, y) {
+            for(let i=0; i<6; i++) particles.push({ x: x, y: y - Math.random() * 5, vx: (Math.random() - 0.5) * 3, vy: Math.random() * -2, life: 20, maxLife: 20 });
+        }
+        function handleParticles() {
+            for(let i=0; i<particles.length; i++) {
+                let p = particles[i]; p.x += p.vx; p.y += p.vy; p.life--;
+                ctx.fillStyle = `rgba(255, 255, 255, ${p.life / p.maxLife})`; ctx.fillRect(p.x, p.y, 4, 4);
+                if(p.life <= 0) { particles.splice(i, 1); i--; }
+            }
+        }
+        function checkCollision(r1, r2) { return r1.x < r2.x + r2.width && r1.x + r1.width > r2.x && r1.y < r2.y + r2.height && r1.y + r1.height > r2.y; }
+
+        let cat, background;
+        const unlockAlerts = { 200: '警告：前方幽靈出沒！', 400: '警告：幽靈上下浮動！', 600: '警告：天降施工擋板！', 800: '警告：地底突刺擋板！' };
+
+        function init() {
+            if (animationId) cancelAnimationFrame(animationId); 
+            cat = new Cat(); background = new Background(); obstacles = []; particles = []; floatingTexts = []; levelUpFlags = {};
+            score = 0; frames = 0; gameSpeed = 5.5; isGameOver = false; isPlaying = true; isPaused = false; shakeIntensity = 0;
+            scoreElement.innerText = "00000"; messageBox.style.display = 'none'; pauseScreen.style.display = 'none';
+            gameLoop();
+        }
+
+        function gameOver() {
+            if (isGameOver) return; 
+            isGameOver = true; isPlaying = false; SoundEngine.hit(); bgm.pause(); shakeIntensity = 15; 
+            if (score > highScore) { highScore = score; localStorage.setItem('pixelCatHiScore', highScore); hiScoreElement.innerText = highScore.toString().padStart(5, '0'); }
+            titleText.innerHTML = "GAME OVER"; titleText.classList.replace('text-yellow-400', 'text-red-500');
+            instructionText.innerText = "點擊畫面重新開始";
+            setTimeout(() => { messageBox.style.display = 'flex'; }, 500);
+        }
+
+        function togglePause() {
+            if (!isPlaying || isGameOver) return;
+            isPaused = !isPaused;
+            if (isPaused) { bgm.pause(); cancelAnimationFrame(animationId); pauseScreen.style.display = 'flex'; } 
+            else { bgm.play().catch(e => {}); pauseScreen.style.display = 'none'; animationId = requestAnimationFrame(gameLoop); }
+        }
+
+        function gameLoop() {
+            if (isPaused) return;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.save();
+            if (shakeIntensity > 0) { ctx.translate((Math.random() - 0.5) * shakeIntensity, (Math.random() - 0.5) * shakeIntensity); shakeIntensity -= 0.5; }
+            if (!isGameOver) background.update();
+            background.draw();
+
+            if (!isGameOver) {
+                let lastObs = obstacles[obstacles.length - 1];
+                let distPassed = lastObs ? (GAME_WIDTH - lastObs.x) : GAME_WIDTH;
+                let minGap = Math.max(36 * gameSpeed, 450 + gameSpeed * 15 - Math.min(200, score * 0.15));
+                let maxGap = minGap + 400 + Math.max(0, 1000 - score) * 0.5;
+
+                if (distPassed > minGap && (Math.random() < (distPassed - minGap) / (maxGap - minGap) || distPassed > maxGap)) {
+                    let avail = ['low'];
+                    if (score >= 200) avail.push('high'); if (score >= 600) avail.push('barrier_top'); if (score >= 800) avail.push('barrier_bottom');
+                    let type = avail[Math.floor(Math.random() * avail.length)];
+                    let behavior = 'static';
+                    if (score >= 400 && type === 'high') behavior = 'sine';
+                    if (type.startsWith('barrier')) behavior = 'bounce';
+                    obstacles.push(new Obstacle(type, behavior));
+                }
+                obstacles.forEach(obs => { obs.update(); if (checkCollision(cat.getHitbox(), obs.getHitbox())) gameOver(); });
+                obstacles = obstacles.filter(obs => !obs.markedForDeletion);
+                cat.update();
+            }
+
+            obstacles.forEach(obs => obs.draw()); cat.draw(); handleParticles();
+
+            if (!isGameOver) {
+                for (let i = 0; i < floatingTexts.length; i++) {
+                    let ft = floatingTexts[i]; ft.y -= 0.5; ft.life--;
+                    if (ft.isAlert) {
+                        ctx.font = '20px "Press Start 2P", "Microsoft JhengHei", sans-serif'; ctx.textAlign = 'center';
+                        let tw = ctx.measureText(ft.text).width, alpha = Math.min(1, ft.life / 60); 
+                        ctx.fillStyle = `rgba(0, 0, 0, ${alpha * 0.7})`; ctx.fillRect(ft.x - tw/2 - 15, ft.y - 25, tw + 30, 36);
+                        ctx.fillStyle = `rgba(239, 68, 68, ${alpha})`; ctx.fillText(ft.text, ft.x, ft.y);
+                    }
+                    if (ft.life <= 0) { floatingTexts.splice(i, 1); i--; }
+                }
+                ctx.textAlign = 'left';
+
+                if (frames % 6 === 0) {
+                    score++; scoreElement.innerText = score.toString().padStart(5, '0');
+                    if (unlockAlerts[score] && !levelUpFlags[score]) {
+                        levelUpFlags[score] = true; SoundEngine.levelUp(); 
+                        floatingTexts.push({ x: GAME_WIDTH / 2, y: GAME_HEIGHT / 2 - 50, text: unlockAlerts[score], life: 120, isAlert: true });
+                    }
+                }
+                if (frames % 1200 === 0 && gameSpeed < 16) gameSpeed += 0.5;
+                frames++;
+            }
+            ctx.restore(); 
+            animationId = requestAnimationFrame(gameLoop);
+        }
+
+        // --- 互動與控制 (支援手機優化) ---
+        ['bgm-btn', 'sfx-btn', 'pause-btn'].forEach(id => {
+            document.getElementById(id).addEventListener('touchstart', (e) => e.stopPropagation(), {passive: false});
+        });
+
+        document.getElementById('bgm-btn').addEventListener('click', (e) => {
+            e.stopPropagation(); isBgmMuted = !isBgmMuted; bgm.muted = isBgmMuted;
+            document.getElementById('bgm-btn').innerText = isBgmMuted ? '🔇' : '🎵';
+        });
+
+        document.getElementById('sfx-btn').addEventListener('click', (e) => {
+            e.stopPropagation(); isSfxMuted = !isSfxMuted;
+            document.getElementById('sfx-btn').innerText = isSfxMuted ? '🔇' : '🔊';
+        });
+
+        document.getElementById('pause-btn').addEventListener('click', (e) => {
+            e.stopPropagation(); togglePause();
+        });
+
+        function handleGameStart() {
+            SoundEngine.init();
+            if (bgm.paused && !isGameOver && !isPaused) bgm.play().catch(e => {});
+            if (!isPlaying && messageBox.style.display !== 'none') {
+                bgm.currentTime = 0; init(); return true; 
+            }
+            if (isPaused) { togglePause(); return true; }
+            return false;
+        }
+
+        // 鍵盤控制
+        window.addEventListener('keydown', (e) => {
+            if (e.repeat) return; 
+            if (e.code === 'KeyP' || e.code === 'Escape') { togglePause(); return; }
+            if (isPaused) return;
+            if (['Space', 'ArrowUp', 'KeyW', 'ArrowDown', 'KeyS'].includes(e.code)) if (handleGameStart()) return; 
+            if ((e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') && isPlaying) cat.jump();
+            if ((e.code === 'ArrowDown' || e.code === 'KeyS') && isPlaying) cat.slide(true);
+        });
+        window.addEventListener('keyup', (e) => {
+            if ((e.code === 'ArrowDown' || e.code === 'KeyS') && isPlaying && !isPaused) cat.slide(false);
+        });
+
+        // 觸控與滑鼠控制
+        const gameContainer = document.getElementById('game-wrapper');
+        let touchStartY = 0;
+        let touchStartX = 0;
+        
+        gameContainer.addEventListener('touchstart', (e) => {
+            if (e.target.tagName === 'BUTTON') return;
+            e.preventDefault(); // 防止畫面滾動
+            if (handleGameStart()) return;
+            
+            touchStartY = e.changedTouches[0].screenY;
+            touchStartX = e.changedTouches[0].screenX;
+            
+            // 手機左半邊點擊跳躍，右半邊點擊滑行 (如果不滑動的話)
+            if (isPlaying && !isPaused) {
+                const screenWidth = window.innerWidth;
+                if (touchStartX < screenWidth / 2) {
+                    cat.jump();
+                } else {
+                    cat.slide(true);
+                }
+            }
+        }, {passive: false});
+
+        gameContainer.addEventListener('touchmove', (e) => {
+             if(isPlaying && !isPaused) e.preventDefault();
+        }, {passive: false});
+
+        gameContainer.addEventListener('touchend', (e) => {
+            if (e.target.tagName === 'BUTTON') return;
+            e.preventDefault();
+            const touchEndY = e.changedTouches[0].screenY;
+            const swipeDistance = touchEndY - touchStartY;
+
+            // 處理滑動手勢覆蓋點擊
+            if (isPlaying && !isPaused) {
+                if (swipeDistance < -30) {
+                    cat.jump();
+                } else if (swipeDistance > 30) {
+                    cat.slide(true);
+                } else {
+                    // 放開時解除滑行狀態
+                    cat.slide(false);
+                }
+            }
+        }, {passive: false});
+
+        gameContainer.addEventListener('mousedown', (e) => {
+            if (e.target.tagName === 'BUTTON') return;
+            if (handleGameStart()) return;
+            if (isPlaying && !isPaused) cat.jump(); // 電腦版滑鼠統一為跳躍
+        });
+        gameContainer.addEventListener('mouseup', (e) => {
+            if (isPlaying && !isPaused) cat.slide(false);
+        });
+
+        // 初始化背景預覽
+        background = new Background();
+        background.draw();
+        drawSprite(ctx, sprites.cat_run1, 80, groundY - 10 * pixelScale);
+
+    </script>
+</body>
+</html>
+
